@@ -16,6 +16,7 @@ constexpr int numMachines = 7;
 constexpr int numPatterns = 16;
 constexpr int numSteps = 16;
 constexpr int accentRow = numPads;   // riga 16 = accento
+constexpr float baseTune = -2.f;     // tutto il kit e' accordato due semitoni sotto
 
 struct Recipe
 {
@@ -23,6 +24,7 @@ struct Recipe
     int gm = 0;                      // nota General MIDI
     int choke = 0;                   // gruppo di smorzamento (charleston chiuso/aperto)
     float mix = 1.f;                 // livello relativo nel kit
+    bool tuned = true;               // false: piatti e campane non seguono l'accordatura del kit
     float norm = 1.f;                // calcolato: porta il picco a 0 dB circa
 
     // corpo: oscillatore con caduta di intonazione
@@ -34,12 +36,17 @@ struct Recipe
     float mRatio = 1, mPitchT = .02f;
     // metallo: oscillatori a onda quadra in passa banda (piatti, campanaccio)
     int metalN = 0;
-    float metalHz[6] {};
+    float metalHz[12] {};
     float metal = 0, metalBP = 8000, metalQ = 1.2f, metalHP = 5000, metalDecay = .1f, metalAttack = 0;
+    float metal2 = 0, metalBP2 = 3400, metalQ2 = .8f;          // seconda banda (corpo del piatto)
+    float metalTail = 0, metalTailDecay = .3f;                 // inviluppo a due tempi (campanaccio, piatti)
     // rumore filtrato, anche a raffiche (battito di mani)
     float noise = 0;
     int noiseMode = 2;               // 0 passa basso, 1 passa banda, 2 passa alto
     float noiseHz = 5000, noiseQ = .7f, noiseDecay = .1f, noiseAttack = 0;
+    float noise2 = 0;                // secondo strato: cordiera, colpo del battente
+    int noise2Mode = 0;
+    float noise2Hz = 1500, noise2Q = .7f, noise2Decay = .05f;
     int bursts = 0;
     float burstGap = .01f, burstDecay = .006f, tail = 0, tailDecay = .1f;
     // schiocco iniziale
@@ -130,8 +137,8 @@ public:
         double t = 0;
         float sr = 48000, ratio = 1, speed = 1, dec = 1, toneMul = 1, clickMul = 1, gain = 0, gl = 0, gr = 0;
         float fade = 1, fadeStep = 0, life = 1;
-        double bodyPh = 0, mPh[8] {}, metPh[6] {};
-        Svf metBp, metHp, noiseF, post;
+        double bodyPh = 0, mPh[8] {}, metPh[12] {};
+        Svf metBp, metBp2, metHp, noiseF, noise2F, post;
         uint32_t rng = 1;
         int bits = 0; bool comp = false; float rate = 0, crPh = 0, hold = 0, pre1 = 0, pre2 = 0, preA = 0;
         uint64_t order = 0;

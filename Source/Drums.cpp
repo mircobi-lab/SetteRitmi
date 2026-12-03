@@ -9,16 +9,17 @@ namespace
 {
 constexpr float twoPi = 6.283185307179586f;
 
-// insiemi di frequenze per gli oscillatori "metallici"; il primo è quello noto dai circuiti analogici
+// insiemi di frequenze per gli oscillatori "metallici"
 const float set808[6]  { 205.3f, 304.4f, 369.6f, 522.7f, 540.f, 800.f };
 const float set606[6]  { 245.f, 306.f, 365.f, 415.f, 437.f, 619.f };
-const float setPcm[6]  { 263.f, 400.f, 421.f, 474.f, 587.f, 845.f };
-const float setHi[6]   { 317.f, 465.f, 553.f, 701.f, 852.f, 1131.f };
+// piatti acustici: dodici parziali inarmoniche fitte, come un bronzo vero
+const float setAc[12]  { 1183.f, 1297.f, 1471.f, 1589.f, 1766.f, 1951.f, 2113.f, 2347.f, 2531.f, 2797.f, 3061.f, 3349.f };
 
 Recipe R (const char* code, const char* name, int gm, float mix)
 {
     Recipe r; r.code = code; r.name = name; r.gm = gm; r.mix = mix; return r;
 }
+Recipe fixedPitch (Recipe r) { r.tuned = false; return r; }
 void body (Recipe& r, float lvl, float hz, float ratio, float pitchT, float decay, float shape = 0)
 {
     r.body = lvl; r.bodyHz = hz; r.bodyRatio = ratio; r.bodyPitchT = pitchT; r.bodyDecay = decay; r.bodyShape = shape;
@@ -47,124 +48,157 @@ void metal (Recipe& r, float lvl, const float* hz, int n, float bp, float q, flo
     r.metal = lvl; r.metalN = n; for (int i = 0; i < n; ++i) r.metalHz[i] = hz[i] * scale;
     r.metalBP = bp; r.metalQ = q; r.metalHP = hp; r.metalDecay = decay; r.metalAttack = attack;
 }
+void band2 (Recipe& r, float lvl, float bp, float q) { r.metal2 = lvl; r.metalBP2 = bp; r.metalQ2 = q; }
+void tail (Recipe& r, float amount, float decay) { r.metalTail = amount; r.metalTailDecay = decay; }
 void noise (Recipe& r, float lvl, int modeType, float hz, float q, float decay, float attack = 0)
 {
     r.noise = lvl; r.noiseMode = modeType; r.noiseHz = hz; r.noiseQ = q; r.noiseDecay = decay; r.noiseAttack = attack;
 }
-void clap (Recipe& r, int bursts, float gap, float burstDecay, float tail, float tailDecay)
+void noise2 (Recipe& r, float lvl, int modeType, float hz, float q, float decay)
 {
-    r.bursts = bursts; r.burstGap = gap; r.burstDecay = burstDecay; r.tail = tail; r.tailDecay = tailDecay;
+    r.noise2 = lvl; r.noise2Mode = modeType; r.noise2Hz = hz; r.noise2Q = q; r.noise2Decay = decay;
+}
+void clap (Recipe& r, int bursts, float gap, float burstDecay, float tl, float tailDecay)
+{
+    r.bursts = bursts; r.burstGap = gap; r.burstDecay = burstDecay; r.tail = tl; r.tailDecay = tailDecay;
 }
 void click (Recipe& r, float lvl, float hz) { r.click = lvl; r.clickHz = hz; }
 
-// ---- strumenti comuni alle macchine a campioni ----
+// ---- batteria acustica per le macchine a campioni ----
 Recipe pcmKick (const char* code, float hz, float decay, float punch, int gm)
 {
     auto r = R (code, "CASSA", gm, 1.f);
-    body (r, 1.f, hz, 2.2f, .014f, decay, .25f);
-    click (r, punch, 2600);
-    noise (r, .25f, 0, 900, .7f, .02f);
+    body (r, 1.f, hz, 1.9f, .022f, decay, .15f);              // la pelle colpita scende di intonazione
+    mode (r, hz * 1.593f, .18f, decay * .35f);                // primi modi della membrana
+    mode (r, hz * 2.136f, .1f, decay * .22f);
+    r.mRatio = 1.4f; r.mPitchT = .02f;
+    click (r, punch, 3200);                                   // il battente
+    noise2 (r, .45f, 0, 1800, .8f, .012f);                    // il tonfo del battente sulla pelle
+    noise (r, .08f, 0, 300, .7f, .09f);                       // aria nella cassa
+    r.drive = .15f;
     return r;
 }
 Recipe pcmSnare (const char* code, float hz, float snap, float decay, int gm)
 {
     auto r = R (code, "RULLANTE", gm, .85f);
-    mode (r, hz, .6f, .09f); mode (r, hz * 1.47f, .35f, .06f); mode (r, hz * 2.1f, .2f, .045f);
-    r.mRatio = 1.12f; r.mPitchT = .012f;
-    noise (r, snap, 1, 4200, .5f, decay);
-    click (r, .2f, 3500);
+    membrane (r, hz, .75f, .13f, .8f);
+    r.mRatio = 1.15f; r.mPitchT = .01f;
+    noise (r, snap, 1, 5200, .45f, decay);                    // cordiera
+    noise2 (r, .55f, 1, 1600, .6f, .035f);                    // schiocco della pelle
+    click (r, .3f, 4200);
     return r;
 }
 Recipe pcmTom (const char* code, const char* name, float hz, float decay, int gm)
 {
     auto r = R (code, name, gm, .8f);
-    membrane (r, hz, .9f, decay, .7f);
-    r.mRatio = 1.18f; r.mPitchT = .05f;
-    noise (r, .12f, 0, 2500, .7f, .03f);
-    click (r, .15f, 2000);
+    membrane (r, hz, 1.f, decay, .55f);
+    r.mRatio = 1.22f; r.mPitchT = .07f;
+    noise2 (r, .3f, 1, 1400, .7f, .02f);                      // bacchetta sulla pelle
+    noise (r, .06f, 0, 900, .7f, decay * .5f);                // cordiera del rullante che risuona
+    click (r, .2f, 2600);
     return r;
 }
 Recipe pcmRim (float scale = 1)
 {
     auto r = R ("RS", "RIM", 37, .55f);
-    mode (r, 520 * scale, .6f, .018f); mode (r, 1650 * scale, .5f, .012f); mode (r, 3300 * scale, .3f, .008f);
-    click (r, .5f, 4500);
+    mode (r, 420 * scale, .5f, .03f); mode (r, 1650 * scale, .6f, .014f); mode (r, 2980 * scale, .35f, .009f); mode (r, 5100 * scale, .2f, .006f);
+    noise2 (r, .4f, 1, 3200, 1.2f, .006f);
+    click (r, .6f, 5200);
     return r;
 }
 Recipe pcmClap (float bright = 1)
 {
     auto r = R ("CP", "BATTIMANI", 39, .75f);
-    noise (r, 1.f, 1, 1300 * bright, 1.1f, .1f);
-    clap (r, 4, .011f, .007f, .55f, .13f);
+    noise (r, 1.f, 1, 1150 * bright, 1.3f, .1f);
+    clap (r, 4, .0115f, .0075f, .5f, .16f);                   // più mani che non battono insieme
+    noise2 (r, .3f, 1, 2600 * bright, 1.5f, .02f);
     return r;
 }
 Recipe pcmCowbell()
 {
     auto r = R ("CB", "CAMPANACCIO", 56, .55f);
-    const float hz[2] { 562.f, 845.f };
-    metal (r, 1.f, hz, 2, 2400, .9f, 450, .2f);
-    return r;
+    mode (r, 562, .9f, .25f); mode (r, 845, .7f, .2f); mode (r, 1323, .35f, .12f); mode (r, 1890, .2f, .08f);
+    click (r, .35f, 3800);
+    return fixedPitch (r);
 }
-Recipe pcmHat (bool open, float decay, float bp = 9500)
+Recipe pcmHat (bool open, float decay)
 {
     auto r = R (open ? "OH" : "CH", open ? "CHARLESTON APERTO" : "CHARLESTON CHIUSO", open ? 46 : 42, open ? .5f : .45f);
     r.choke = 1;
-    metal (r, .9f, setPcm, 6, bp, .9f, 6500, decay, 0, 1.9f);
-    noise (r, .35f, 2, 8000, .7f, decay * .8f);
-    return r;
+    metal (r, 1.f, setAc, 12, 9000, .7f, 6200, decay, 0, 2.6f);
+    noise (r, .45f, 2, 7500, .7f, decay * .7f);
+    noise2 (r, open ? .2f : .35f, 1, 11000, 1.f, .008f);       // il colpo della bacchetta sul bordo
+    if (open) tail (r, .35f, decay * 2.2f);
+    return fixedPitch (r);
 }
 Recipe pcmCrash (float decay = 1.4f)
 {
     auto r = R ("CR", "CRASH", 49, .5f);
-    metal (r, .8f, setPcm, 6, 6500, .5f, 3200, decay, .002f, 1.4f);
-    noise (r, .55f, 1, 7000, .45f, decay * .8f, .002f);
-    return r;
+    metal (r, .9f, setAc, 12, 6000, .45f, 2600, decay * .35f, .003f, 1.5f);
+    band2 (r, .5f, 3600, .6f);
+    tail (r, .55f, decay);
+    noise (r, .6f, 1, 7500, .4f, decay * .75f, .004f);
+    return fixedPitch (r);
 }
 Recipe pcmRide (float decay = 1.8f)
 {
     auto r = R ("RD", "RIDE", 51, .45f);
-    bell (r, 512, .45f, decay * .7f);
-    metal (r, .45f, setPcm, 6, 5800, .8f, 3800, decay, 0, 1.6f);
-    noise (r, .12f, 2, 6500, .7f, decay * .6f);
-    return r;
+    bell (r, 520, .5f, decay * .7f);                          // la campana del ride
+    metal (r, .55f, setAc, 12, 5200, .8f, 3200, .12f, 0, 1.7f);
+    tail (r, .6f, decay);
+    noise (r, .15f, 2, 6500, .7f, decay * .5f);
+    noise2 (r, .25f, 1, 8000, 1.2f, .01f);                    // il ping della bacchetta
+    return fixedPitch (r);
 }
 Recipe tambourine()
 {
     auto r = R ("TB", "TAMBURELLO", 54, .5f);
-    metal (r, .8f, setHi, 6, 9000, .8f, 6000, .18f, 0, 2.f);
-    noise (r, .5f, 2, 8000, .7f, .15f);
-    clap (r, 3, .022f, .03f, .6f, .16f);
-    return r;
+    metal (r, .9f, setAc, 12, 8500, .6f, 5500, .14f, 0, 3.2f);
+    noise (r, .45f, 2, 8000, .7f, .12f);
+    clap (r, 3, .019f, .035f, .6f, .16f);                     // i sonagli che arrivano in ritardo
+    return fixedPitch (r);
 }
 Recipe conga (const char* code, const char* name, float hz, float decay, float slap, int gm)
 {
     auto r = R (code, name, gm, .7f);
     membrane (r, hz, 1.f, decay, .45f);
-    r.mRatio = 1.06f; r.mPitchT = .03f;
-    noise (r, slap, 1, 2200, 1.f, .012f);
-    click (r, slap * .6f, 1800);
+    r.mRatio = 1.07f; r.mPitchT = .025f;
+    noise2 (r, slap, 1, 2400, 1.f, .012f);                    // la mano sulla pelle
+    click (r, slap * .5f, 1900);
     return r;
 }
 Recipe timbale (const char* code, const char* name, float hz, int gm)
 {
     auto r = R (code, name, gm, .6f);
-    mode (r, hz, .8f, .22f); mode (r, hz * 1.69f, .5f, .18f); mode (r, hz * 2.51f, .35f, .14f); mode (r, hz * 3.62f, .25f, .1f);
-    noise (r, .2f, 1, 3800, .8f, .03f);
-    click (r, .3f, 3000);
+    mode (r, hz, .8f, .3f); mode (r, hz * 1.69f, .5f, .24f); mode (r, hz * 2.51f, .35f, .18f); mode (r, hz * 3.62f, .25f, .12f);
+    mode (r, hz * 5.1f, .15f, .3f);                           // il fusto di metallo che suona a lungo
+    noise2 (r, .35f, 1, 3800, .8f, .015f);
+    click (r, .35f, 3000);
     return r;
 }
 Recipe agogo (const char* code, const char* name, float hz, int gm)
 {
     auto r = R (code, name, gm, .5f);
-    bell (r, hz, 1.f, .35f);
-    click (r, .2f, 5000);
-    return r;
+    bell (r, hz, 1.f, .4f);
+    click (r, .25f, 5000);
+    return fixedPitch (r);
 }
 Recipe shaker (const char* code, const char* name, float hz, float attack, float decay, int gm)
 {
     auto r = R (code, name, gm, .45f);
     noise (r, 1.f, 2, hz, .7f, decay, attack);
+    noise2 (r, .4f, 1, hz * 1.4f, 2.f, decay * .5f);
     return r;
+}
+
+// ---- strumenti analogici: oscillatori e rumore, come nei circuiti ----
+Recipe hat808 (bool open, const float* set, float decay)
+{
+    auto r = R (open ? "OH" : "CH", open ? "CHARLESTON APERTO" : "CHARLESTON CHIUSO", open ? 46 : 42, open ? .6f : .65f);
+    r.choke = 1;
+    metal (r, 1.f, set, 6, 8800, 1.1f, 6800, decay);
+    band2 (r, .45f, 7100, 1.4f);
+    return fixedPitch (r);
 }
 
 std::array<Machine, numMachines> build()
@@ -174,20 +208,20 @@ std::array<Machine, numMachines> build()
     {
         auto& m = M[0]; m.id = "505"; m.name = "MACCHINA 505"; m.kind = "PCM 8 BIT"; m.pcm = true; m.bits = 8; m.rate = 25000; m.lp = 8500;
         auto& p = m.pads;
-        p[0] = pcmKick ("BD", 60, .2f, .45f, 36);
-        p[1] = pcmSnare ("SD", 210, .7f, .14f, 38);
-        p[2] = pcmTom ("LT", "TOM BASSO", 105, .26f, 43);
-        p[3] = pcmTom ("MT", "TOM MEDIO", 145, .22f, 47);
-        p[4] = pcmTom ("HT", "TOM ALTO", 195, .19f, 50);
+        p[0] = pcmKick ("BD", 62, .2f, .5f, 36);
+        p[1] = pcmSnare ("SD", 205, .75f, .15f, 38);
+        p[2] = pcmTom ("LT", "TOM BASSO", 105, .3f, 43);
+        p[3] = pcmTom ("MT", "TOM MEDIO", 145, .26f, 47);
+        p[4] = pcmTom ("HT", "TOM ALTO", 195, .22f, 50);
         p[5] = pcmRim();
         p[6] = pcmClap (.9f);
-        p[7] = pcmHat (false, .05f, 8000);
-        p[8] = pcmHat (true, .32f, 8000);
+        p[7] = pcmHat (false, .05f);
+        p[8] = pcmHat (true, .3f);
         p[9] = pcmCrash (1.1f);
         p[10] = pcmRide (1.4f);
         p[11] = pcmCowbell();
-        p[12] = conga ("LCG", "CONGA BASSA", 190, .22f, .35f, 64);
-        p[13] = conga ("HCG", "CONGA ALTA", 285, .18f, .4f, 63);
+        p[12] = conga ("LCG", "CONGA BASSA", 190, .25f, .4f, 64);
+        p[13] = conga ("HCG", "CONGA ALTA", 285, .2f, .45f, 63);
         p[14] = timbale ("LTI", "TIMBALE BASSO", 330, 66);
         p[15] = timbale ("HTI", "TIMBALE ALTO", 470, 65);
     }
@@ -195,66 +229,66 @@ std::array<Machine, numMachines> build()
     {
         auto& m = M[1]; m.id = "606"; m.name = "MACCHINA 606"; m.kind = "ANALOGICA";
         auto& p = m.pads;
-        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 62, 1.35f, .009f, .16f); click (r, .35f, 1700); p[0] = r; }
-        { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 225, .5f, .05f); mode (r, 390, .25f, .035f);
-          noise (r, .9f, 2, 2300, .7f, .11f); p[1] = r; }
-        { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, .9f, 125, 1.12f, .03f, .19f); noise (r, .05f, 0, 1200, .7f, .05f); p[2] = r; }
-        { auto r = R ("HT", "TOM ALTO", 50, .8f); body (r, .9f, 180, 1.12f, .03f, .16f); noise (r, .05f, 0, 1500, .7f, .05f); p[4] = r; }
-        { auto r = R ("CH", "CHARLESTON CHIUSO", 42, .45f); r.choke = 1; metal (r, 1.f, set606, 6, 9000, 1.f, 7000, .035f); p[7] = r; }
-        { auto r = R ("OH", "CHARLESTON APERTO", 46, .5f); r.choke = 1; metal (r, 1.f, set606, 6, 9000, 1.f, 7000, .24f); p[8] = r; }
-        { auto r = R ("CY", "PIATTO", 49, .45f); metal (r, 1.f, set606, 6, 7000, .6f, 4500, .85f, .001f);
-          noise (r, .15f, 2, 6000, .7f, .5f); p[9] = r; }
+        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 64, 1.25f, .012f, .17f, .1f); click (r, .4f, 1500); r.drive = .1f; p[0] = r; }
+        { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 225, .55f, .055f); mode (r, 390, .3f, .04f);
+          noise (r, .9f, 2, 2200, .7f, .12f); noise2 (r, .25f, 1, 5500, .8f, .05f); p[1] = r; }
+        { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, .9f, 125, 1.1f, .04f, .22f); noise (r, .07f, 0, 1300, .7f, .05f); p[2] = r; }
+        { auto r = R ("HT", "TOM ALTO", 50, .8f); body (r, .9f, 180, 1.1f, .04f, .18f); noise (r, .07f, 0, 1600, .7f, .05f); p[4] = r; }
+        p[7] = hat808 (false, set606, .035f);
+        p[8] = hat808 (true, set606, .25f);
+        { auto r = R ("CY", "PIATTO", 49, .45f); metal (r, 1.f, set606, 6, 7400, .6f, 3800, .25f, .001f);
+          band2 (r, .55f, 3500, .8f); tail (r, .6f, .9f); noise (r, .12f, 2, 6000, .7f, .5f); p[9] = fixedPitch (r); }
     }
-    // ---------- 626: campioni a 12 bit, più puliti ----------
+    // ---------- 626: 8 bit compressi ----------
     {
         auto& m = M[2]; m.id = "626"; m.name = "MACCHINA 626"; m.kind = "PCM 8 BIT COMPRESSO"; m.pcm = true; m.bits = 8; m.companded = true; m.rate = 25000; m.lp = 11000;
         auto& p = m.pads;
-        p[0] = pcmKick ("BD", 56, .26f, .55f, 36);
-        p[1] = pcmSnare ("SD", 200, .75f, .17f, 38);
-        p[2] = pcmTom ("LT", "TOM BASSO", 95, .32f, 43);
-        p[3] = pcmTom ("MT", "TOM MEDIO", 135, .27f, 47);
-        p[4] = pcmTom ("HT", "TOM ALTO", 185, .23f, 50);
+        p[0] = pcmKick ("BD", 58, .28f, .6f, 36);
+        p[1] = pcmSnare ("SD", 198, .8f, .18f, 38);
+        p[2] = pcmTom ("LT", "TOM BASSO", 95, .36f, 43);
+        p[3] = pcmTom ("MT", "TOM MEDIO", 135, .31f, 47);
+        p[4] = pcmTom ("HT", "TOM ALTO", 185, .26f, 50);
         p[5] = pcmRim (1.05f);
         p[6] = pcmClap (1.05f);
         p[7] = pcmHat (false, .055f);
-        p[8] = pcmHat (true, .4f);
+        p[8] = pcmHat (true, .38f);
         p[9] = pcmCrash (1.6f);
         p[10] = pcmRide (2.f);
         p[11] = pcmCowbell();
         p[12] = tambourine();
-        { auto r = pcmKick ("BD2", 48, .38f, .3f, 35); r.name = "CASSA LUNGA"; p[13] = r; }
-        { auto r = pcmSnare ("SD2", 245, 1.f, .26f, 40); r.name = "RULLANTE ALTO"; r.tail = 0; p[14] = r; }
+        { auto r = pcmKick ("BD2", 50, .4f, .35f, 35); r.name = "CASSA LUNGA"; p[13] = r; }
+        { auto r = pcmSnare ("SD2", 240, 1.f, .26f, 40); r.name = "RULLANTE ALTO"; p[14] = r; }
         p[15] = agogo ("AGO", "AGOGO", 820, 67);
     }
-    // ---------- 707: campioni a 8 bit ----------
+    // ---------- 707: 8 bit, piatti a 6 bit ----------
     {
         auto& m = M[3]; m.id = "707"; m.name = "MACCHINA 707"; m.kind = "PCM 8 BIT"; m.pcm = true; m.bits = 8; m.rate = 25000; m.lp = 10000;
         auto& p = m.pads;
-        p[0] = pcmKick ("BD", 58, .22f, .6f, 36);
-        p[1] = pcmSnare ("SD", 205, .8f, .16f, 38);
-        p[2] = pcmTom ("LT", "TOM BASSO", 100, .3f, 43);
-        p[3] = pcmTom ("MT", "TOM MEDIO", 140, .25f, 47);
-        p[4] = pcmTom ("HT", "TOM ALTO", 190, .21f, 50);
+        p[0] = pcmKick ("BD", 60, .24f, .65f, 36);
+        p[1] = pcmSnare ("SD", 205, .85f, .17f, 38);
+        p[2] = pcmTom ("LT", "TOM BASSO", 100, .34f, 43);
+        p[3] = pcmTom ("MT", "TOM MEDIO", 140, .29f, 47);
+        p[4] = pcmTom ("HT", "TOM ALTO", 190, .24f, 50);
         p[5] = pcmRim();
         p[6] = pcmClap();
         p[7] = pcmHat (false, .05f);
-        p[8] = pcmHat (true, .36f);
+        p[8] = pcmHat (true, .34f);
         p[9] = pcmCrash(); p[9].crushBits = 6;
         p[10] = pcmRide(); p[10].crushBits = 6;
         p[11] = pcmCowbell();
         p[12] = tambourine();
-        { auto r = pcmKick ("BD2", 52, .32f, .35f, 35); r.name = "CASSA 2"; p[13] = r; }
-        { auto r = pcmSnare ("SD2", 235, 1.1f, .2f, 40); r.name = "RULLANTE 2"; p[14] = r; }
+        { auto r = pcmKick ("BD2", 53, .34f, .4f, 35); r.name = "CASSA 2"; p[13] = r; }
+        { auto r = pcmSnare ("SD2", 232, 1.1f, .21f, 40); r.name = "RULLANTE 2"; p[14] = r; }
     }
     // ---------- 727: percussioni latine a 8 bit ----------
     {
         auto& m = M[4]; m.id = "727"; m.name = "MACCHINA 727"; m.kind = "PCM 8 BIT LATINO"; m.pcm = true; m.bits = 8; m.rate = 25000; m.lp = 10000;
         auto& p = m.pads;
-        p[0] = conga ("HBG", "BONGO ALTO", 410, .12f, .5f, 60);
-        p[1] = conga ("LBG", "BONGO BASSO", 300, .15f, .45f, 61);
-        { auto r = conga ("MHC", "CONGA ALTA CHIUSA", 330, .05f, .8f, 62); r.mix = .65f; p[2] = r; }
-        p[3] = conga ("OHC", "CONGA ALTA APERTA", 330, .26f, .35f, 63);
-        p[4] = conga ("LCG", "CONGA BASSA", 235, .3f, .35f, 64);
+        p[0] = conga ("HBG", "BONGO ALTO", 410, .14f, .55f, 60);
+        p[1] = conga ("LBG", "BONGO BASSO", 300, .17f, .5f, 61);
+        { auto r = conga ("MHC", "CONGA ALTA CHIUSA", 330, .05f, .85f, 62); r.mix = .65f; p[2] = r; }
+        p[3] = conga ("OHC", "CONGA ALTA APERTA", 330, .3f, .4f, 63);
+        p[4] = conga ("LCG", "CONGA BASSA", 235, .34f, .4f, 64);
         p[5] = timbale ("HTI", "TIMBALE ALTO", 510, 65);
         p[6] = timbale ("LTI", "TIMBALE BASSO", 370, 66);
         p[7] = agogo ("HAG", "AGOGO ALTO", 910, 67);
@@ -268,48 +302,51 @@ std::array<Machine, numMachines> build()
         { auto r = R ("QUI", "QUIJADA", 58, .45f); mode (r, 2500, .6f, .5f); mode (r, 3700, .3f, .35f);
           noise (r, 1.f, 1, 2700, 1.4f, .2f); clap (r, 14, .028f, .006f, 0, .1f); r.crushBits = 6; p[13] = r; }
         { auto r = R ("STC", "CAMPANELLE", 81, .35f); bell (r, 2600, .7f, 1.6f); mode (r, 3170, .3f, 1.2f); mode (r, 4420, .2f, 1.f);
-          noise (r, .1f, 2, 9000, .7f, .6f, .05f); r.crushBits = 6; p[14] = r; }
+          noise (r, .1f, 2, 9000, .7f, .6f, .05f); r.crushBits = 6; p[14] = fixedPitch (r); }
     }
     // ---------- 808: analogica ----------
     {
         auto& m = M[5]; m.id = "808"; m.name = "MACCHINA 808"; m.kind = "ANALOGICA";
         auto& p = m.pads;
-        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 50, 1.6f, .012f, .45f); click (r, .25f, 1400); p[0] = r; }
+        // cassa: risonatore che suona quasi senza scendere di intonazione, con un impulso morbido davanti
+        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 56, 1.12f, .03f, .5f, .1f); click (r, .3f, 900); r.drive = .12f; p[0] = r; }
         { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 185, .7f, .1f); mode (r, 330, .45f, .07f);
-          noise (r, .55f, 2, 1800, .7f, .14f); p[1] = r; }
-        { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, 1.f, 82, 1.15f, .05f, .38f); noise (r, .06f, 0, 900, .7f, .08f); p[2] = r; }
-        { auto r = R ("MT", "TOM MEDIO", 47, .8f); body (r, 1.f, 120, 1.15f, .05f, .3f); noise (r, .06f, 0, 1100, .7f, .07f); p[3] = r; }
-        { auto r = R ("HT", "TOM ALTO", 50, .8f); body (r, 1.f, 165, 1.15f, .05f, .24f); noise (r, .06f, 0, 1400, .7f, .06f); p[4] = r; }
+          noise (r, .6f, 2, 1800, .7f, .15f); noise2 (r, .2f, 1, 6000, .7f, .06f); p[1] = r; }
+        { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, 1.f, 82, 1.08f, .06f, .4f); noise (r, .07f, 0, 900, .7f, .08f); p[2] = r; }
+        { auto r = R ("MT", "TOM MEDIO", 47, .8f); body (r, 1.f, 120, 1.08f, .06f, .32f); noise (r, .07f, 0, 1100, .7f, .07f); p[3] = r; }
+        { auto r = R ("HT", "TOM ALTO", 50, .8f); body (r, 1.f, 165, 1.08f, .06f, .26f); noise (r, .07f, 0, 1400, .7f, .06f); p[4] = r; }
         { auto r = R ("RS", "RIM", 37, .55f); mode (r, 455, .5f, .012f); mode (r, 1667, .6f, .009f); noise (r, .05f, 2, 5000, .7f, .005f); p[5] = r; }
-        { auto r = R ("CP", "BATTIMANI", 39, .75f); noise (r, 1.f, 1, 1100, 1.4f, .1f); clap (r, 4, .01f, .006f, .6f, .12f); p[6] = r; }
-        { auto r = R ("CH", "CHARLESTON CHIUSO", 42, .45f); r.choke = 1; metal (r, 1.f, set808, 6, 10000, 1.f, 7500, .045f); p[7] = r; }
-        { auto r = R ("OH", "CHARLESTON APERTO", 46, .5f); r.choke = 1; metal (r, 1.f, set808, 6, 10000, 1.f, 7500, .32f); p[8] = r; }
-        { auto r = R ("CY", "PIATTO", 49, .45f); metal (r, 1.f, set808, 6, 7800, .55f, 3500, 1.2f, .001f); noise (r, .1f, 2, 7000, .7f, .5f); p[9] = r; }
-        p[10] = shaker ("MA", "MARACAS", 6500, .003f, .03f, 70);
-        { auto r = R ("CB", "CAMPANACCIO", 56, .55f); const float hz[2] { 540.f, 800.f }; metal (r, 1.f, hz, 2, 2600, .8f, 400, .18f); p[11] = r; }
+        { auto r = R ("CP", "BATTIMANI", 39, .75f); noise (r, 1.f, 1, 1000, 1.6f, .1f); clap (r, 4, .0105f, .0065f, .55f, .15f); p[6] = r; }
+        p[7] = hat808 (false, set808, .042f);
+        p[8] = hat808 (true, set808, .3f);
+        // piatto: tre bande dagli stessi sei oscillatori, la bassa si spegne prima
+        { auto r = R ("CY", "PIATTO", 49, .45f); metal (r, 1.f, set808, 6, 7100, .6f, 2800, .3f, .001f);
+          band2 (r, .7f, 3440, .9f); tail (r, .55f, 1.2f); noise (r, .08f, 2, 7000, .7f, .5f); p[9] = fixedPitch (r); }
+        p[10] = shaker ("MA", "MARACAS", 5500, .003f, .028f, 70);
+        { auto r = R ("CB", "CAMPANACCIO", 56, .8f); const float hz[2] { 540.f, 800.f }; metal (r, 1.f, hz, 2, 2640, .9f, 400, .015f);
+          tail (r, .45f, .22f); p[11] = fixedPitch (r); }
         { auto r = R ("CL", "CLAVES", 75, .5f); mode (r, 2500, 1.f, .025f); p[12] = r; }
-        { auto r = R ("LC", "CONGA BASSA", 64, .7f); body (r, 1.f, 165, 1.05f, .03f, .2f); p[13] = r; }
-        { auto r = R ("MC", "CONGA MEDIA", 63, .7f); body (r, 1.f, 245, 1.05f, .03f, .17f); p[14] = r; }
-        { auto r = R ("HC", "CONGA ALTA", 62, .7f); body (r, 1.f, 370, 1.05f, .03f, .14f); p[15] = r; }
+        { auto r = R ("LC", "CONGA BASSA", 64, .7f); body (r, 1.f, 165, 1.04f, .03f, .22f); p[13] = r; }
+        { auto r = R ("MC", "CONGA MEDIA", 63, .7f); body (r, 1.f, 250, 1.04f, .03f, .18f); p[14] = r; }
+        { auto r = R ("HC", "CONGA ALTA", 62, .7f); body (r, 1.f, 370, 1.04f, .03f, .15f); p[15] = r; }
     }
     // ---------- 909: tamburi analogici, piatti a campioni da 6 bit ----------
     {
         auto& m = M[6]; m.id = "909"; m.name = "MACCHINA 909"; m.kind = "ANALOGICA + PIATTI 6 BIT";
         auto& p = m.pads;
-        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 52, 4.f, .007f, .3f, .55f); click (r, .55f, 3200);
-          noise (r, .2f, 0, 3000, .7f, .006f); p[0] = r; }
-        { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 190, .65f, .07f); mode (r, 345, .4f, .05f); r.mRatio = 1.25f; r.mPitchT = .01f;
-          noise (r, .75f, 2, 1300, .7f, .18f); p[1] = r; }
-        { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, 1.f, 95, 1.45f, .03f, .32f, .2f); noise (r, .12f, 0, 1800, .7f, .1f); p[2] = r; }
-        { auto r = R ("MT", "TOM MEDIO", 47, .8f); body (r, 1.f, 135, 1.45f, .03f, .27f, .2f); noise (r, .12f, 0, 2200, .7f, .09f); p[3] = r; }
-        { auto r = R ("HT", "TOM ALTO", 50, .8f); body (r, 1.f, 185, 1.45f, .03f, .22f, .2f); noise (r, .12f, 0, 2600, .7f, .08f); p[4] = r; }
+        // cassa: forma quasi triangolare con una discesa d'intonazione lunga e udibile, impulso e rumore davanti
+        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 52, 3.1f, .019f, .33f, .45f); click (r, .5f, 2800);
+          noise (r, .25f, 0, 2800, .7f, .007f); r.drive = .25f; p[0] = r; }
+        { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 182, .65f, .08f); mode (r, 328, .4f, .055f); r.mRatio = 1.3f; r.mPitchT = .014f;
+          noise (r, .75f, 2, 1400, .7f, .2f); noise2 (r, .35f, 0, 6000, .7f, .07f); r.drive = .15f; p[1] = r; }
+        { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, 1.f, 95, 1.6f, .04f, .36f, .25f); noise (r, .12f, 0, 1800, .7f, .1f); p[2] = r; }
+        { auto r = R ("MT", "TOM MEDIO", 47, .8f); body (r, 1.f, 135, 1.6f, .04f, .3f, .25f); noise (r, .12f, 0, 2200, .7f, .09f); p[3] = r; }
+        { auto r = R ("HT", "TOM ALTO", 50, .8f); body (r, 1.f, 185, 1.6f, .04f, .25f, .25f); noise (r, .12f, 0, 2600, .7f, .08f); p[4] = r; }
         { auto r = R ("RS", "RIM", 37, .55f); mode (r, 500, .5f, .01f); mode (r, 1220, .6f, .008f); mode (r, 2100, .35f, .006f); click (r, .4f, 5000); p[5] = r; }
-        { auto r = R ("CP", "BATTIMANI", 39, .75f); noise (r, 1.f, 1, 1250, 1.2f, .1f); clap (r, 3, .009f, .006f, .65f, .18f); p[6] = r; }
+        { auto r = R ("CP", "BATTIMANI", 39, .75f); noise (r, 1.f, 1, 1200, 1.3f, .1f); clap (r, 4, .0115f, .006f, .7f, .2f); p[6] = r; }
         auto cym = [] (Recipe& r) { r.crushBits = 6; r.crushRate = 32000; r.crushLP = 14000; };
-        { auto r = R ("CH", "CHARLESTON CHIUSO", 42, .45f); r.choke = 1; metal (r, .9f, setPcm, 6, 10500, .9f, 7500, .05f, 0, 2.1f);
-          noise (r, .4f, 2, 9000, .7f, .04f); cym (r); p[7] = r; }
-        { auto r = R ("OH", "CHARLESTON APERTO", 46, .5f); r.choke = 1; metal (r, .9f, setPcm, 6, 10500, .9f, 7500, .4f, 0, 2.1f);
-          noise (r, .4f, 2, 9000, .7f, .32f); cym (r); p[8] = r; }
+        { auto r = pcmHat (false, .045f); cym (r); p[7] = r; }
+        { auto r = pcmHat (true, .4f); cym (r); p[8] = r; }
         { auto r = pcmCrash (1.5f); cym (r); p[9] = r; }
         { auto r = pcmRide (2.f); cym (r); p[10] = r; }
     }
@@ -414,7 +451,7 @@ void Engine::Svf::run (float x, float& lp, float& bp, float& hp)
 void Engine::Voice::start (const Machine& mach, const Recipe& rec, int padIndex, const PadParams& p, float g, float sampleRate, uint32_t s)
 {
     r = &rec; m = &mach; pad = padIndex; active = true; t = 0; sr = sampleRate;
-    ratio = std::exp2 (p.tune / 12.f);
+    ratio = std::exp2 ((p.tune + (rec.tuned ? baseTune : 0.f)) / 12.f);
     speed = mach.pcm ? ratio : 1.f;
     dec = std::exp2 ((p.decay - .5f) * 3.f);
     toneMul = std::exp2 ((p.tone - .5f) * 2.4f);
@@ -426,8 +463,10 @@ void Engine::Voice::start (const Machine& mach, const Recipe& rec, int padIndex,
     rng = s * 2654435761u + 1;
     bodyPh = 0;
     for (auto& ph : mPh) ph = 0;
-    for (int i = 0; i < 6; ++i) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; metPh[i] = (rng & 0xffff) / 65536.0; }
-    metBp.reset(); metHp.reset(); noiseF.reset(); post.reset();
+    for (int i = 0; i < 12; ++i) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; metPh[i] = (rng & 0xffff) / 65536.0; }
+    metBp.reset(); metBp2.reset(); metHp.reset(); noiseF.reset(); noise2F.reset(); post.reset();
+    metBp2.set (rec.metalBP2 * toneMul * speed, rec.metalQ2, sr);
+    noise2F.set (rec.noise2Hz * toneMul * speed, rec.noise2Q, sr);
     metBp.set (rec.metalBP * toneMul * speed, rec.metalQ, sr);
     metHp.set (rec.metalHP * toneMul * speed, .7f, sr);
     noiseF.set (rec.noiseHz * toneMul * speed, rec.noiseQ, sr);
@@ -444,7 +483,8 @@ void Engine::Voice::start (const Machine& mach, const Recipe& rec, int padIndex,
     float tau = 0;
     if (rec.body > 0) tau = std::max (tau, rec.bodyAttack + rec.bodyHold + rec.bodyDecay * dec);
     for (int i = 0; i < rec.modes; ++i) tau = std::max (tau, rec.mDec[i] * dec);
-    if (rec.metal > 0) tau = std::max (tau, rec.metalAttack + rec.metalDecay * dec);
+    if (rec.metal > 0) tau = std::max (tau, rec.metalAttack + (rec.metalTail > 0 ? std::max (rec.metalDecay, rec.metalTailDecay) : rec.metalDecay) * dec);
+    if (rec.noise2 > 0) tau = std::max (tau, rec.noise2Decay * dec);
     if (rec.noise > 0)
         tau = std::max (tau, rec.bursts > 0 ? (float) rec.bursts * rec.burstGap + std::max (rec.burstDecay, rec.tail > 0 ? rec.tailDecay * dec : 0.f)
                                              : rec.noiseAttack + rec.noiseDecay * dec);
@@ -489,14 +529,30 @@ float Engine::Voice::tick()
         sum /= (float) R.metalN;
         float lp, bp, hp, l2, b2, h2;
         metBp.run (sum, lp, bp, hp);
-        metHp.run (bp, l2, b2, h2);
+        float mixed = bp;
+        if (R.metal2 > 0) { float a, b, c; metBp2.run (sum, a, b, c); mixed += R.metal2 * b; }
+        metHp.run (mixed, l2, b2, h2);
         const float att = R.metalAttack > 0 ? std::min (1.f, te / R.metalAttack) : 1.f;
-        s += R.metal * h2 * 3.f * att * std::exp (-std::max (0.f, te - R.metalAttack) / (R.metalDecay * dec));
+        const float tm = std::max (0.f, te - R.metalAttack);
+        float env = std::exp (-tm / (R.metalDecay * dec));
+        if (R.metalTail > 0) env = (1.f - R.metalTail) * env + R.metalTail * std::exp (-tm / (R.metalTailDecay * dec));
+        s += R.metal * h2 * 3.f * att * env;
+    }
+    float wn = 0;
+    if (R.noise > 0 || R.noise2 > 0)
+    {
+        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+        wn = (float) (int32_t) rng * (1.f / 2147483648.f);
+    }
+    if (R.noise2 > 0)
+    {
+        float lp, bp, hp;
+        noise2F.run (wn, lp, bp, hp);
+        const float x = R.noise2Mode == 0 ? lp : R.noise2Mode == 1 ? bp * 1.5f : hp;
+        s += R.noise2 * x * std::exp (-te / (R.noise2Decay * dec));
     }
     if (R.noise > 0)
     {
-        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-        const float wn = (float) (int32_t) rng * (1.f / 2147483648.f);
         float lp, bp, hp;
         noiseF.run (wn, lp, bp, hp);
         const float x = R.noiseMode == 0 ? lp : R.noiseMode == 1 ? bp * 1.5f : hp;

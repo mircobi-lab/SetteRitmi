@@ -2,7 +2,9 @@
 
 Batteria elettronica in stile MBStudio91 per Mac, Windows e Linux (VST3, AU su Mac, app autonoma). Ha sette macchine da scegliere con un tasto: 505, 606, 626, 707, 727, 808 e 909.
 
-Nessun suono viene da campioni di altri. Ogni strumento è una ricetta scritta da zero: un corpo con la caduta d'intonazione, modi di pelle, legno o campana, oscillatori metallici, rumore filtrato, raffiche per il battimani. Per le macchine che in origine usavano campioni, il suono passa poi da un convertitore a pochi bit e a bassa frequenza, che gli dà la stessa grana.
+Tutto il kit è accordato due semitoni sotto, tranne charleston, piatti, campanaccio, agogo, campanelle e tamburello, che restano alla loro altezza. La manopola INTONAZIONE parte da lì e sposta di ±12 semitoni.
+
+Nessun suono viene da campioni di altri. Ogni strumento è una ricetta scritta da zero: un corpo con la caduta d'intonazione, i modi della pelle, del legno o della campana, il battente e la cordiera. I piatti hanno dodici parziali inarmoniche su due bande e un inviluppo a due tempi, il battimani è fatto di raffiche di rumore. Per le macchine che in origine usavano campioni, il suono passa poi da un convertitore a pochi bit e a bassa frequenza, che gli dà la stessa grana.
 
 ## Scaricare
 
