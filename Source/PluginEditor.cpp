@@ -55,6 +55,15 @@ void SetteRitmiEditor::Pad::paint (juce::Graphics& g)
     g.setColour (C::print);
     g.setFont (ui::Fonts::display (code.length() > 3 ? 24.f : 28.f));
     g.drawText (code, r.withTrimmedBottom (14.f), juce::Justification::centred);
+    if (user)
+    {
+        // suono caricato: LED ambra fisso in basso a sinistra e nome del file in ambra
+        ui::paintLed (g, { r.getX() + 12.f, r.getY() + 11.f + 14.f }, 3.f, C::ledAmber, 1.f);
+        g.setColour (C::ledAmber);
+        g.setFont (ui::Fonts::label (10.5f));
+        g.drawFittedText (name, r.reduced (6.f, 5.f).removeFromBottom (14.f).toNearestInt(), juce::Justification::centred, 1, .7f);
+        return;
+    }
     g.setColour (C::printDim);
     g.setFont (ui::Fonts::label (10.5f));
     g.drawFittedText (name, r.reduced (6.f, 5.f).removeFromBottom (14.f).toNearestInt(), juce::Justification::centred, 1, .8f);
@@ -62,6 +71,7 @@ void SetteRitmiEditor::Pad::paint (juce::Graphics& g)
 
 void SetteRitmiEditor::Pad::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu()) { if (onMenu) onMenu (index); return; }
     const float vel = juce::jlimit (.35f, 1.f, 1.f - .65f * (float) e.y / (float) juce::jmax (1, getHeight()));
     if (onHit) onHit (index, vel);
 }
@@ -125,10 +135,18 @@ void SetteRitmiEditor::Display::paint (juce::Graphics& g)
                 left.removeFromTop (18.f), juce::Justification::centredLeft);
     left.removeFromTop (10.f);
     const int sp = ed->selected;
-    g.setColour (m.has (sp) ? C::ledGreen : C::printDim);
+    const bool user = P.hasSample (sp);
+    g.setColour (user ? C::ledAmber : m.has (sp) ? C::ledGreen : C::printDim);
     g.setFont (ui::Fonts::display (19.f));
-    g.drawText ("PAD " + juce::String (sp + 1).paddedLeft ('0', 2) + "  " + (m.has (sp) ? juce::String (m.pads[(size_t) sp].code) + "  " + juce::String (m.pads[(size_t) sp].name) : juce::String ("VUOTO")),
-                left.removeFromTop (22.f), juce::Justification::centredLeft);
+    const juce::String what = user ? "SUONO  " + P.sampleName (sp).toUpperCase()
+                                   : m.has (sp) ? juce::String (m.pads[(size_t) sp].code) + "  " + juce::String (m.pads[(size_t) sp].name) : juce::String ("VUOTO");
+    g.drawFittedText ("PAD " + juce::String (sp + 1).paddedLeft ('0', 2) + "  " + what, left.removeFromTop (22.f).toNearestInt(), juce::Justification::centredLeft, 1, .7f);
+    if (P.kitName.isNotEmpty() && ed->messageTime <= 0)
+    {
+        g.setColour (C::ledAmber);
+        g.setFont (ui::Fonts::label (12.f));
+        g.drawFittedText ("KIT CARICATO: " + P.kitName.toUpperCase(), left.removeFromTop (18.f).toNearestInt(), juce::Justification::centredLeft, 1, .7f);
+    }
     if (ed->messageTime > 0)
     {
         g.setColour (C::ledAmber);
@@ -196,6 +214,7 @@ SetteRitmiEditor::SetteRitmiEditor (SetteRitmiProcessor& p) : AudioProcessorEdit
         auto& pd = pads[(size_t) i];
         pd.index = i;
         pd.onHit = [this] (int pad, float vel) { proc.hitPad (pad, vel); selectPad (pad); };
+        pd.onMenu = [this] (int pad) { selectPad (pad); padMenu (pad); };
         addAndMakeVisible (pd);
     }
     for (int i = 0; i < sette::numSteps; ++i)
@@ -231,7 +250,9 @@ SetteRitmiEditor::SetteRitmiEditor (SetteRitmiProcessor& p) : AudioProcessorEdit
     masterKnobs.add (&knob ("SATURAZIONE", "drive"));
     masterKnobs.add (&knob ("VOLUME", "volume"));
 
-    for (auto* b : { &panicButton, &exportButton, &playButton, &recButton, &prevPattern, &nextPattern, &accentButton, &clearRow, &clearAll, &copyButton })
+    kitButton.onClick = [this] { chooseKit(); };
+    internalButton.onClick = [this] { proc.clearAllSamples(); message = "TORNATI AI SUONI DELLA MACCHINA"; messageTime = 90; };
+    for (auto* b : { &kitButton, &internalButton, &panicButton, &exportButton, &playButton, &recButton, &prevPattern, &nextPattern, &accentButton, &clearRow, &clearAll, &copyButton })
         addAndMakeVisible (*b);
     panicButton.getProperties().set ("led", true);
     panicButton.getProperties().set ("ledColour", "ffff3b30");
@@ -297,6 +318,98 @@ SetteRitmiEditor::~SetteRitmiEditor()
     setLookAndFeel (nullptr);
 }
 
+void SetteRitmiEditor::refreshPads()
+{
+    const auto& m = sette::machines()[(size_t) juce::jlimit (0, sette::numMachines - 1, proc.machine())];
+    for (auto& pd : pads)
+    {
+        pd.user = proc.hasSample (pd.index);
+        pd.present = m.has (pd.index) || pd.user;
+        pd.code = m.has (pd.index) ? juce::String (m.pads[(size_t) pd.index].code) : juce::String ("SMP");
+        if (pd.user)
+        {
+            // "01 BD cassa" -> BD; un nome qualsiasi -> SMP
+            auto t = juce::StringArray::fromTokens (proc.sampleName (pd.index), " _-", "");
+            t.removeEmptyStrings();
+            pd.code = t.size() > 1 && t[0].containsOnly ("0123456789") && t[1].length() <= 4 && t[1] == t[1].toUpperCase() && t[1].containsAnyOf ("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                        ? t[1] : juce::String ("SMP");
+        }
+        pd.name = pd.user ? proc.sampleName (pd.index).toUpperCase() : juce::String (m.pads[(size_t) pd.index].name);
+        pd.repaint();
+    }
+}
+
+void SetteRitmiEditor::padMenu (int pad)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("PAD " + juce::String (pad + 1));
+    menu.addItem (1, "Carica un suono in questo pad...");
+    menu.addItem (2, "Torna al suono della macchina", proc.hasSample (pad));
+    menu.addSeparator();
+    menu.addItem (3, "Carica un kit (cartella)...");
+    menu.addItem (4, "Tutti i pad ai suoni della macchina", proc.kitName.isNotEmpty() || [this] { for (int i = 0; i < sette::numPads; ++i) if (proc.hasSample (i)) return true; return false; }());
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&pads[(size_t) pad]), [this, pad] (int r)
+    {
+        if (r == 1) chooseSample (pad);
+        else if (r == 2) proc.clearPadSample (pad);
+        else if (r == 3) chooseKit();
+        else if (r == 4) proc.clearAllSamples();
+    });
+}
+
+void SetteRitmiEditor::chooseSample (int pad)
+{
+    auto start = proc.sampleFile (pad).existsAsFile() ? proc.sampleFile (pad).getParentDirectory() : userFolder();
+    chooser = std::make_unique<juce::FileChooser> ("Suono per il pad " + juce::String (pad + 1), start, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, pad] (const juce::FileChooser& fc)
+    {
+        const auto f = fc.getResult();
+        if (f == juce::File()) return;
+        message = proc.loadPadSample (pad, f) ? "PAD " + juce::String (pad + 1) + ": " + f.getFileName().toUpperCase() : "FILE NON LEGGIBILE: " + f.getFileName().toUpperCase();
+        messageTime = 120;
+    });
+}
+
+void SetteRitmiEditor::chooseKit()
+{
+    auto start = userFolder().getChildFile ("Kit");
+    start.createDirectory();
+    chooser = std::make_unique<juce::FileChooser> ("Scegli la cartella del kit", start);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& fc)
+    {
+        const auto d = fc.getResult();
+        if (! d.isDirectory()) return;
+        const int n = proc.loadKitFolder (d);
+        message = n > 0 ? "KIT " + d.getFileName().toUpperCase() + ": " + juce::String (n) + " SUONI" : "NESSUN FILE AUDIO IN " + d.getFileName().toUpperCase();
+        messageTime = 150;
+    });
+}
+
+void SetteRitmiEditor::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    if (files.isEmpty()) return;
+    const juce::File first (files[0]);
+    if (first.isDirectory())
+    {
+        const int n = proc.loadKitFolder (first);
+        message = n > 0 ? "KIT " + first.getFileName().toUpperCase() + ": " + juce::String (n) + " SUONI" : "NESSUN FILE AUDIO IN " + first.getFileName().toUpperCase();
+        messageTime = 150;
+        return;
+    }
+    // file lasciati su un pad: il primo va li', gli altri nei pad seguenti
+    int pad = selected;
+    for (auto& pd : pads) if (pd.getBounds().contains (x, y)) pad = pd.index;
+    int n = 0;
+    for (auto& path : files)
+    {
+        if (pad + n >= sette::numPads) break;
+        if (proc.loadPadSample (pad + n, juce::File (path))) ++n;
+    }
+    message = n > 0 ? juce::String (n) + (n == 1 ? " SUONO CARICATO" : " SUONI CARICATI") + " DAL PAD " + juce::String (pad + 1) : "FILE NON LEGGIBILE";
+    messageTime = 120;
+    selectPad (pad);
+}
+
 void SetteRitmiEditor::selectPad (int pad)
 {
     selected = juce::jlimit (0, sette::numPads - 1, pad);
@@ -329,15 +442,10 @@ void SetteRitmiEditor::timerCallback()
     if (mi != lastMachine)
     {
         lastMachine = mi;
-        const auto& m = sette::machines()[(size_t) mi];
-        for (auto& pd : pads)
-        {
-            pd.present = m.has (pd.index);
-            pd.code = m.pads[(size_t) pd.index].code; pd.name = m.pads[(size_t) pd.index].name;
-            pd.repaint();
-        }
+        refreshPads();
         for (int i = 0; i < sette::numMachines; ++i) machineButtons[(size_t) i].setToggleState (i == mi, juce::dontSendNotification);
     }
+    if (proc.samplesVersion.load() != lastSamples) { lastSamples = proc.samplesVersion.load(); refreshPads(); }
     const int pi = proc.pattern();
     auto& pat = proc.engine.bank[(size_t) juce::jlimit (0, sette::numPatterns - 1, pi)];
     if (pi != lastPattern || lengthBox.getSelectedId() != pat.length.load() || scaleBox.getSelectedId() != pat.scale.load() + 1)
@@ -390,7 +498,11 @@ void SetteRitmiEditor::resized()
     hr.removeFromRight (10);
     exportButton.setBounds (hr.removeFromRight (130));
     hr.removeFromRight (10);
-    midiBox.setBounds (hr.removeFromRight (150));
+    midiBox.setBounds (hr.removeFromRight (136));
+    hr.removeFromRight (10);
+    internalButton.setBounds (hr.removeFromRight (110));
+    hr.removeFromRight (10);
+    kitButton.setBounds (hr.removeFromRight (104));
 
     auto mr = machineRow;
     mr.removeFromLeft (100);
@@ -463,7 +575,7 @@ void SetteRitmiEditor::paint (juce::Graphics& g)
                    accentButton.getToggleState() ? "PASSI  ACCENTO" : "PASSI  " + juce::String (m.has (selected) ? juce::String (m.pads[(size_t) selected].code) : juce::String ("PAD ") + juce::String (selected + 1)), 14.f);
     g.setColour (C::printDim);
     g.setFont (ui::Fonts::label (11.f));
-    g.drawText ("CLIC SUL PAD: SUONA E SCEGLIE.  PIU' IN ALTO = PIU' FORTE.  REC + PLAY: REGISTRA DAI PAD E DAL MIDI.",
+    g.drawText ("CLIC SUL PAD: SUONA E SCEGLIE (PIU' IN ALTO = PIU' FORTE).  TASTO DESTRO O TRASCINA UN FILE: CARICA UN SUONO.  REC + PLAY: REGISTRA.",
                 juce::Rectangle<int> (184, stepRow.getY(), W - 204, 14), juce::Justification::centredLeft);
     ui::paintLogo (g, { (float) W - 200.f, (float) H - 26.f, 180.f, 18.f }, false, ui::Imprint::debossed, juce::Justification::right);
 }

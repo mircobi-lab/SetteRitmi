@@ -73,7 +73,8 @@ target_compile_definitions(SetteRitmi PUBLIC
     JUCE_JACK=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0
-    JUCE_REPORT_APP_USAGE=0)
+    JUCE_REPORT_APP_USAGE=0
+    JUCE_USE_MP3AUDIOFORMAT=1)
 
 target_link_libraries(SetteRitmi
     PRIVATE

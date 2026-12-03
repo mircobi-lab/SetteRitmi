@@ -21,6 +21,8 @@ int main (int argc, char** argv)
     set (proc, "run", 1.f);
     juce::AudioBuffer<float> buf (2, block);
     juce::MidiBuffer midi;
+    // kit: carica come kit utente la cartella esportata della 909 (se c'e'), nei pad della macchina scelta
+    if (argc > 4) std::printf ("kit caricato: %d suoni\n", proc.loadKitFolder (juce::File (argv[4])));
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     float pk = 0;
     for (int i = 0; i < 140; ++i)
@@ -39,7 +41,8 @@ int main (int argc, char** argv)
     juce::MemoryBlock mb; proc.getStateInformation (mb);
     proc.engine.bank[0].clear();
     proc.setStateInformation (mb.getData(), (int) mb.getSize());
-    std::printf ("stato ripristinato: riga BD del pattern 1 = %04x\n", (unsigned) proc.engine.bank[0].rows[0].load());
+    std::printf ("stato ripristinato: riga BD del pattern 1 = %04x, suoni caricati nel pad 1: %s\n", (unsigned) proc.engine.bank[0].rows[0].load(),
+                 proc.sampleName (0).toRawUTF8());
     auto dir = proc.exportKit();
     std::printf ("kit in %s: %d file\n", dir.getFullPathName().toRawUTF8(), dir.getNumberOfChildFiles (juce::File::findFiles, "*.wav"));
     return 0;

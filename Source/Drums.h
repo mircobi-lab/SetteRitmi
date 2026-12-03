@@ -71,6 +71,10 @@ struct Machine
 const std::array<Machine, numMachines>& machines();   // 505 606 626 707 727 808 909
 int padForNote (int machine, int note, bool chromatic);
 
+// suono caricato dall'utente (kit): resta di proprieta' del processore
+struct Sample { std::vector<float> l, r; double rate = 48000; std::string name; };
+int defaultGmNote (int pad);
+
 struct PadParams { float level = .8f, tune = 0, decay = .5f, tone = .5f, pan = 0; };
 struct GlobalParams
 {
@@ -114,6 +118,7 @@ public:
     std::atomic<int> step { -1 };                   // passo che suona, per il display
     std::array<std::atomic<uint32_t>, numPads> hits {};   // contatore colpi, per i LED dei pad
     std::atomic<float> peak { 0 };
+    std::array<std::atomic<const Sample*>, numPads> samples {};   // nullptr = suono della macchina
     bool runningInternally() const { return clockOn && ! followingHost; }
     bool followingHostNow() const { return clockOn && followingHost; }
 
@@ -142,6 +147,13 @@ public:
         uint32_t rng = 1;
         int bits = 0; bool comp = false; float rate = 0, crPh = 0, hold = 0, pre1 = 0, pre2 = 0, preA = 0;
         uint64_t order = 0;
+        int chokeGroup = 0;
+        // riproduzione di un suono caricato
+        const Sample* smp = nullptr;
+        double pos = 0, step = 1;
+        float envTau = 0, lpA = 1, hpAmt = 0, lpL = 0, lpR = 0, hpL = 0, hpR = 0;
+        void startSample (const Sample&, int pad, const PadParams&, float gain, float sr, int choke);
+        void tickSample (float& l, float& r);
         void start (const Machine&, const Recipe&, int pad, const PadParams&, float gain, float sr, uint32_t seed);
         float tick();
     };

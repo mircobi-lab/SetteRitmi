@@ -405,6 +405,12 @@ int padForNote (int machine, int note, bool chromatic)
     return -1;
 }
 
+int defaultGmNote (int pad)
+{
+    static const int gm[numPads] { 36, 38, 43, 47, 50, 37, 39, 42, 46, 49, 51, 56, 54, 35, 40, 67 };
+    return pad >= 0 && pad < numPads ? gm[pad] : 0;
+}
+
 double stepsPerBeat (int scale)
 {
     switch (scale) { case 1: return 6; case 2: return 3; case 3: return 8; default: return 4; }
@@ -462,7 +468,7 @@ void Engine::Svf::run (float x, float& lp, float& bp, float& hp)
 
 void Engine::Voice::start (const Machine& mach, const Recipe& rec, int padIndex, const PadParams& p, float g, float sampleRate, uint32_t s)
 {
-    r = &rec; m = &mach; pad = padIndex; active = true; t = 0; sr = sampleRate;
+    r = &rec; m = &mach; pad = padIndex; active = true; t = 0; sr = sampleRate; smp = nullptr; chokeGroup = rec.choke;
     ratio = std::exp2 ((p.tune + (rec.tuned ? baseTune : 0.f)) / 12.f);
     speed = mach.pcm ? ratio : 1.f;
     dec = std::exp2 ((p.decay - .5f) * 3.f);
@@ -618,6 +624,49 @@ float Engine::Voice::tick()
     return s * fade;
 }
 
+void Engine::Voice::startSample (const Sample& s, int padIndex, const PadParams& p, float g, float sampleRate, int choke)
+{
+    smp = &s; r = nullptr; m = nullptr; pad = padIndex; active = true; t = 0; sr = sampleRate; chokeGroup = choke;
+    pos = 0;
+    step = s.rate / sr * std::exp2 (p.tune / 12.f);          // i suoni caricati non seguono l'accordatura del kit
+    // DECADIMENTO: da meta' in su il suono resta naturale, sotto si accorcia fino a 20 ms
+    envTau = p.decay >= .5f ? 0.f : .02f * std::exp2 (p.decay * 2.f * 6.f);
+    // TONO: sotto meta' chiude un passa basso, sopra aggiunge brillantezza
+    const float fc = p.tone < .5f ? 200.f * std::exp2 (p.tone * 2.f * 6.6f) : 1200.f;
+    lpA = 1.f - std::exp (-twoPi * std::min (fc, sr * .45f) / sr);
+    hpAmt = p.tone > .5f ? (p.tone - .5f) * 2.f * 1.5f : 0.f;
+    lpL = lpR = hpL = hpR = 0;
+    gain = g;
+    const float a = (p.pan + 1.f) * .785398f;
+    gl = std::cos (a) * 1.41421f; gr = std::sin (a) * 1.41421f;
+    fade = 1; fadeStep = 0;
+    life = (float) ((double) s.l.size() / s.rate / std::max (.01, step * sr / s.rate)) + .05f;
+}
+
+void Engine::Voice::tickSample (float& l, float& rr)
+{
+    const auto& S = *smp;
+    const size_t n = S.l.size();
+    const size_t i = (size_t) pos;
+    if (i + 1 >= n) { active = false; l = rr = 0; return; }
+    const float f = (float) (pos - (double) i);
+    float a = S.l[i] + (S.l[i + 1] - S.l[i]) * f;
+    float b = S.r.empty() ? a : S.r[i] + (S.r[i + 1] - S.r[i]) * f;
+    pos += step;
+    if (lpA < 1.f || hpAmt > 0)
+    {
+        lpL += lpA * (a - lpL); lpR += lpA * (b - lpR);
+        if (hpAmt > 0) { a += hpAmt * (a - lpL); b += hpAmt * (b - lpR); }
+        else { a = lpL; b = lpR; }
+    }
+    float env = envTau > 0 ? std::exp (-(float) t / envTau) : 1.f;
+    t += 1.0 / sr;
+    if (envTau > 0 && t > envTau * 8) active = false;
+    if (fadeStep != 0) { fade += fadeStep; if (fade <= 0) { fade = 0; active = false; } }
+    env *= fade;
+    l = a * env; rr = b * env;
+}
+
 // ================= motore =================
 Engine::Engine() { machines(); loadFactory (bank); }
 
@@ -637,11 +686,14 @@ void Engine::panic()
 void Engine::trigger (int pad, float velocity, bool accent)
 {
     const auto& m = machines()[(size_t) gp.machine];
-    if (pad < 0 || pad >= numPads || ! m.has (pad)) return;
+    if (pad < 0 || pad >= numPads) return;
+    const Sample* smp = samples[(size_t) pad].load();
+    if (smp == nullptr && ! m.has (pad)) return;
     const auto& r = m.pads[(size_t) pad];
+    const int choke = m.has (pad) ? r.choke : 0;
     const float quick = -1.f / (.004f * (float) sr);
     for (auto& v : voices)
-        if (v.active && (v.pad == pad || (r.choke != 0 && v.r->choke == r.choke && v.m == &m)) && v.fadeStep == 0)
+        if (v.active && (v.pad == pad || (choke != 0 && v.chokeGroup == choke)) && v.fadeStep == 0)
             v.fadeStep = quick;
     Voice* best = nullptr;
     for (auto& v : voices) if (! v.active) { best = &v; break; }
@@ -654,7 +706,8 @@ void Engine::trigger (int pad, float velocity, bool accent)
     const float lvl = (p.level / .8f) * (p.level / .8f);
     const float vel = .18f + .82f * std::pow (std::clamp (velocity, 0.f, 1.f), 1.4f);
     const float acc = accent ? 1.f + gp.accent * 1.2f : 1.f;
-    best->start (m, r, pad, p, r.mix * lvl * vel * acc * .4f, (float) sr, ++seed);
+    if (smp != nullptr) best->startSample (*smp, pad, p, lvl * vel * acc * .5f, (float) sr, choke);
+    else best->start (m, r, pad, p, r.mix * lvl * vel * acc * .4f, (float) sr, ++seed);
     best->order = ++counter;
     hits[(size_t) pad].fetch_add (1);
 }
@@ -668,7 +721,11 @@ void Engine::renderVoices (float* L, float* R, int n)
     {
         float l = 0, r = 0;
         for (auto& v : voices)
-            if (v.active) { const float x = v.tick() * v.gain; l += x * v.gl; r += x * v.gr; }
+            if (v.active)
+            {
+                if (v.smp != nullptr) { float a, b; v.tickSample (a, b); l += a * v.gain * v.gl; r += b * v.gain * v.gr; }
+                else { const float x = v.tick() * v.gain; l += x * v.gl; r += x * v.gr; }
+            }
         auto shape = [&] (float x)
         {
             x *= vol;
@@ -744,7 +801,7 @@ void Engine::process (float* L, float* R, int n, const Transport& tr, const Even
             const auto& m = machines()[(size_t) gp.machine];
             for (int p = 0; p < numPads; ++p)
             {
-                if (! pat.get (p, idx) || ! m.has (p)) continue;
+                if (! pat.get (p, idx) || (! m.has (p) && samples[(size_t) p].load() == nullptr)) continue;
                 if (skipStep[(size_t) p] == (int) (k & 0x7fffffff)) { skipStep[(size_t) p] = -1; continue; }
                 trigger (p, .8f, acc);
             }

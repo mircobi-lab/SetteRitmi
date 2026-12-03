@@ -3,13 +3,15 @@
 #include "PluginProcessor.h"
 #include "MBStudioLookAndFeel.h"
 
-class SetteRitmiEditor : public juce::AudioProcessorEditor, private juce::Timer
+class SetteRitmiEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit SetteRitmiEditor (SetteRitmiProcessor&);
     ~SetteRitmiEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+    void filesDropped (const juce::StringArray&, int x, int y) override;
 
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
@@ -18,7 +20,8 @@ private:
     struct Pad : juce::Component
     {
         std::function<void (int, float)> onHit;
-        int index = 0; bool present = true, selected = false;
+        std::function<void (int)> onMenu;
+        int index = 0; bool present = true, selected = false, user = false;
         juce::String code, name; float flash = 0; uint32_t lastHits = 0;
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
@@ -48,6 +51,10 @@ private:
     void selectPad (int pad);
     void attachPadKnobs();
     void refreshPatternControls();
+    void refreshPads();
+    void padMenu (int pad);
+    void chooseKit();
+    void chooseSample (int pad);
     Knob& knob (const juce::String& label, const juce::String& id);
 
     SetteRitmiProcessor& proc;
@@ -60,12 +67,14 @@ private:
 
     juce::TextButton panicButton { "PANIC" }, exportButton { "ESPORTA KIT" }, playButton { "PLAY" }, recButton { "REC" },
                      prevPattern { "<" }, nextPattern { ">" }, accentButton { "ACCENTO" }, clearRow { "CANCELLA RIGA" },
-                     clearAll { "CANCELLA TUTTO" }, copyButton { "COPIA AVANTI" };
+                     clearAll { "CANCELLA TUTTO" }, copyButton { "COPIA AVANTI" },
+                     kitButton { "CARICA KIT" }, internalButton { "KIT INTERNO" };
+    std::unique_ptr<juce::FileChooser> chooser;
     juce::ComboBox patternBox, lengthBox, scaleBox, midiBox;
     std::unique_ptr<APVTS::ButtonAttachment> playA;
     std::unique_ptr<APVTS::ComboBoxAttachment> patternA, midiA;
 
-    int selected = 0, lastMachine = -1, lastPattern = -1, panicFlash = 0;
+    int selected = 0, lastSamples = -1, lastMachine = -1, lastPattern = -1, panicFlash = 0;
     juce::String message; int messageTime = 0;
     juce::Rectangle<int> header, machineRow, padArea, displayArea, padKnobArea, masterKnobArea, transportRow, stepRow;
 

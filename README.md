@@ -50,6 +50,9 @@ I pad seguono lo stesso ordine su tutte le macchine dove possibile (1 cassa, 2 r
 - **PLAY**: con il DAW in riproduzione il sequencer segue il DAW; con il DAW fermo o nell'app autonoma va col tempo interno.
 - **REC**: mentre suona, i colpi dai pad e dal MIDI vengono scritti sul passo più vicino.
 - **ESPORTA KIT**: salva tutti i pad della macchina scelta in WAV a 48 kHz e 24 bit, a -1 dBFS, con le regolazioni del momento. Vanno in `Documenti/MBStudio91/SetteRitmi/Kit`.
+- **CARICA KIT**: carica una cartella di suoni tuoi (WAV, AIFF, FLAC, MP3 oppure OGG, fino a 20 secondi l'uno). Un file il cui nome comincia con un numero da 1 a 16 va in quel pad, come "01 BD cassa.wav"; gli altri file riempiono i pad liberi in ordine alfabetico. La cartella si può anche trascinare sul pannello. Un singolo file si carica trascinandolo su un pad oppure col tasto destro sul pad. Un pad con un suono caricato ha il LED ambra e il nome del file in ambra. Livello, intonazione, decadimento (da metà in giù accorcia), tono e pan funzionano anche sui suoni caricati. Questi suoni non seguono l'accordatura del kit e restano anche cambiando macchina.
+- **KIT INTERNO**: rimette in tutti i pad i suoni della macchina; un pad solo si rimette col tasto destro.
+- Il progetto del DAW ricorda i file caricati e li ricarica alla riapertura, se sono ancora nella stessa cartella. ESPORTA KIT salva anche i suoni caricati, così un kit esportato si ricarica uguale.
 - **MIDI**: mappa General MIDI (36 cassa, 38 rullante, 42 charleston chiuso...) oppure cromatica, con il pad 1 sulla nota 36.
 - **PANIC**: spegne subito tutti i suoni.
 

@@ -59,6 +59,115 @@ SetteRitmiProcessor::SetteRitmiProcessor()
     const auto& f = sette::factoryPatterns();
     for (size_t i = 0; i < f.size() && i < names.size(); ++i) names[i] = f[i].name;
     events.reserve (512);
+    formats.registerBasicFormats();
+}
+
+SetteRitmiProcessor::~SetteRitmiProcessor()
+{
+    for (auto& a : engine.samples) a = nullptr;
+}
+
+bool SetteRitmiProcessor::isAudioFile (const juce::File& f) const
+{
+    return f.existsAsFile() && f.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg");
+}
+
+juce::String SetteRitmiProcessor::sampleName (int pad) const
+{
+    if (! hasSample (pad)) return {};
+    return padFiles[(size_t) pad].getFileNameWithoutExtension();
+}
+
+void SetteRitmiProcessor::collectGarbage (bool all)
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    // i suoni durano al massimo 20 secondi: dopo 30 nessuna voce puo' ancora usarli
+    graveyard.erase (std::remove_if (graveyard.begin(), graveyard.end(), [&] (auto& g) { return all || now - g.second > 30000; }), graveyard.end());
+}
+
+void SetteRitmiProcessor::setSample (int pad, std::unique_ptr<sette::Sample> smp, const juce::File& f)
+{
+    collectGarbage (false);
+    engine.samples[(size_t) pad] = smp.get();
+    if (loaded[(size_t) pad] != nullptr) graveyard.emplace_back (std::move (loaded[(size_t) pad]), juce::Time::getMillisecondCounter());
+    loaded[(size_t) pad] = std::move (smp);
+    padFiles[(size_t) pad] = f;
+    ++samplesVersion;
+}
+
+bool SetteRitmiProcessor::loadPadSample (int pad, const juce::File& f)
+{
+    if (pad < 0 || pad >= sette::numPads || ! isAudioFile (f)) return false;
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (f));
+    if (reader == nullptr || reader->lengthInSamples <= 1 || reader->sampleRate <= 0) return false;
+    const int len = (int) juce::jmin<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 20.0));
+    const int ch = juce::jlimit (1, 2, (int) reader->numChannels);
+    juce::AudioBuffer<float> b (ch, len);
+    if (! reader->read (&b, 0, len, 0, true, ch > 1)) return false;
+    auto smp = std::make_unique<sette::Sample>();
+    smp->rate = reader->sampleRate;
+    smp->name = f.getFileNameWithoutExtension().toStdString();
+    smp->l.assign (b.getReadPointer (0), b.getReadPointer (0) + len);
+    if (ch > 1) smp->r.assign (b.getReadPointer (1), b.getReadPointer (1) + len);
+    setSample (pad, std::move (smp), f);
+    return true;
+}
+
+void SetteRitmiProcessor::clearPadSample (int pad)
+{
+    if (pad < 0 || pad >= sette::numPads) return;
+    setSample (pad, nullptr, {});
+}
+
+void SetteRitmiProcessor::clearAllSamples()
+{
+    for (int i = 0; i < sette::numPads; ++i) if (hasSample (i)) clearPadSample (i);
+    kitName = {};
+    ++samplesVersion;
+}
+
+int SetteRitmiProcessor::loadKitFolder (const juce::File& dir)
+{
+    if (! dir.isDirectory()) return 0;
+    auto files = dir.findChildFiles (juce::File::findFiles, false);
+    files.removeIf ([this] (const juce::File& f) { return ! isAudioFile (f); });
+    files.sort();
+    if (files.isEmpty()) return 0;
+    clearAllSamples();
+    // un nome che comincia con 1-16 ("01 BD cassa.wav") va in quel pad; gli altri riempiono i pad liberi in ordine
+    std::array<juce::File, sette::numPads> slot;
+    juce::Array<juce::File> rest;
+    for (auto& f : files)
+    {
+        const auto nm = f.getFileName();
+        const int num = nm.initialSectionContainingOnly ("0123456789").getIntValue();
+        if (nm[0] >= '0' && nm[0] <= '9' && num >= 1 && num <= sette::numPads && slot[(size_t) num - 1] == juce::File()) slot[(size_t) num - 1] = f;
+        else rest.add (f);
+    }
+    int next = 0;
+    for (auto& f : rest)
+    {
+        while (next < sette::numPads && slot[(size_t) next] != juce::File()) ++next;
+        if (next >= sette::numPads) break;
+        slot[(size_t) next++] = f;
+    }
+    int count = 0;
+    for (int i = 0; i < sette::numPads; ++i)
+        if (slot[(size_t) i] != juce::File() && loadPadSample (i, slot[(size_t) i])) ++count;
+    kitName = dir.getFileName();
+    return count;
+}
+
+int SetteRitmiProcessor::padForNote (int machine, int note, bool chromatic) const
+{
+    if (chromatic)
+    {
+        const int p = note - 36;
+        return p >= 0 && p < sette::numPads && (sette::machines()[(size_t) machine].has (p) || hasSample (p)) ? p : -1;
+    }
+    for (int p = 0; p < sette::numPads; ++p)
+        if (hasSample (p) && ! sette::machines()[(size_t) machine].has (p) && sette::defaultGmNote (p) == note) return p;
+    return sette::padForNote (machine, note, false);
 }
 
 bool SetteRitmiProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -116,7 +225,7 @@ void SetteRitmiProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const auto m = meta.getMessage();
         if (m.isNoteOn())
         {
-            const int pad = sette::padForNote (g.machine, m.getNoteNumber(), chromatic);
+            const int pad = padForNote (g.machine, m.getNoteNumber(), chromatic);
             if (pad >= 0 && events.size() < events.capacity()) events.push_back ({ juce::jlimit (0, n - 1, meta.samplePosition), pad, m.getFloatVelocity(), rec });
         }
         else if (m.isAllSoundOff() || m.isAllNotesOff()) engine.panic();
@@ -196,6 +305,9 @@ void SetteRitmiProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::XmlElement xml ("SETTERITMI");
     xml.addChildElement (params.copyState().createXml().release());
     xml.addChildElement (patternsToTree().createXml().release());
+    auto* smp = xml.createNewChildElement ("SAMPLES");
+    smp->setAttribute ("kit", kitName);
+    for (int i = 0; i < sette::numPads; ++i) if (hasSample (i)) smp->setAttribute ("p" + juce::String (i), padFiles[(size_t) i].getFullPathName());
     copyXmlToBinary (xml, dest);
 }
 
@@ -205,6 +317,16 @@ void SetteRitmiProcessor::setStateInformation (const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName ("SETTERITMI")) return;
     if (auto* c = xml->getChildByName (params.state.getType())) replaceAll (juce::ValueTree::fromXml (*c));
     if (auto* c = xml->getChildByName ("PATTERNS")) patternsFromTree (juce::ValueTree::fromXml (*c));
+    clearAllSamples();
+    if (auto* c = xml->getChildByName ("SAMPLES"))
+    {
+        for (int i = 0; i < sette::numPads; ++i)
+        {
+            const auto path = c->getStringAttribute ("p" + juce::String (i));
+            if (path.isNotEmpty() && juce::File::isAbsolutePath (path)) loadPadSample (i, juce::File (path));
+        }
+        kitName = c->getStringAttribute ("kit");
+    }
 }
 
 juce::File SetteRitmiProcessor::exportKit()
@@ -217,6 +339,22 @@ juce::File SetteRitmiProcessor::exportKit()
     const double sr = 48000.0;
     for (int i = 0; i < sette::numPads; ++i)
     {
+        if (hasSample (i))
+        {
+            const auto* smp = engine.samples[(size_t) i].load();
+            const int nch = smp->r.empty() ? 1 : 2;
+            juce::AudioBuffer<float> b (nch, (int) smp->l.size());
+            b.copyFrom (0, 0, smp->l.data(), (int) smp->l.size());
+            if (nch > 1) b.copyFrom (1, 0, smp->r.data(), (int) smp->r.size());
+            const auto base = padFiles[(size_t) i].getFileNameWithoutExtension().trimCharactersAtStart ("0123456789 _-");
+            auto f = dir.getChildFile (juce::String (i + 1).paddedLeft ('0', 2) + " " + (base.isEmpty() ? juce::String ("suono") : base) + ".wav");
+            f.deleteFile();
+            std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+            if (os == nullptr) continue;
+            auto opts = juce::AudioFormatWriterOptions().withSampleRate (smp->rate).withNumChannels (nch).withBitsPerSample (24);
+            if (auto w = wav.createWriterFor (os, opts)) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            continue;
+        }
         if (! m.has (i)) continue;
         auto pp = padParams (i);
         auto x = sette::Engine::renderHit (mi, i, pp, sr, 6.f);
