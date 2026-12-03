@@ -68,13 +68,13 @@ void click (Recipe& r, float lvl, float hz) { r.click = lvl; r.clickHz = hz; }
 Recipe pcmKick (const char* code, float hz, float decay, float punch, int gm)
 {
     auto r = R (code, "CASSA", gm, 1.f);
-    body (r, 1.f, hz, 1.9f, .022f, decay, .15f);              // la pelle colpita scende di intonazione
-    mode (r, hz * 1.593f, .18f, decay * .35f);                // primi modi della membrana
-    mode (r, hz * 2.136f, .1f, decay * .22f);
+    body (r, 1.f, hz, 1.9f, .022f, decay * .38f, .15f);              // la pelle colpita scende di intonazione
+    mode (r, hz * 1.593f, .18f, decay * .2f);                // primi modi della membrana
+    mode (r, hz * 2.136f, .1f, decay * .14f);
     r.mRatio = 1.4f; r.mPitchT = .02f;
     click (r, punch, 3200);                                   // il battente
     noise2 (r, .45f, 0, 1800, .8f, .012f);                    // il tonfo del battente sulla pelle
-    noise (r, .08f, 0, 300, .7f, .09f);                       // aria nella cassa
+    noise (r, .06f, 0, 300, .7f, .05f);                       // aria nella cassa
     r.drive = .15f;
     return r;
 }
@@ -117,8 +117,13 @@ Recipe pcmClap (float bright = 1)
 Recipe pcmCowbell()
 {
     auto r = R ("CB", "CAMPANACCIO", 56, .55f);
-    mode (r, 562, .9f, .25f); mode (r, 845, .7f, .2f); mode (r, 1323, .35f, .12f); mode (r, 1890, .2f, .08f);
-    click (r, .35f, 3800);
+    mode (r, 562, .6f, .25f); mode (r, 845, .5f, .2f); mode (r, 1323, .3f, .12f); mode (r, 1890, .2f, .08f);
+    const float hz[4] { 562.f, 845.f, 1327.f, 2011.f };          // onde quadre: armonici dispari fitti, suono di lamiera
+    metal (r, 1.f, hz, 4, 2300, .6f, 420, .03f);
+    band2 (r, .6f, 4800, .9f);
+    tail (r, .55f, .26f);
+    click (r, .4f, 3800);
+    r.drive = .55f;                                           // sporco: la saturazione mescola gli armonici tra loro
     return fixedPitch (r);
 }
 Recipe pcmHat (bool open, float decay)
@@ -179,8 +184,13 @@ Recipe timbale (const char* code, const char* name, float hz, int gm)
 Recipe agogo (const char* code, const char* name, float hz, int gm)
 {
     auto r = R (code, name, gm, .5f);
-    bell (r, hz, 1.f, .4f);
-    click (r, .25f, 5000);
+    bell (r, hz, .7f, .4f);
+    const float sq[4] { hz, hz * 1.493f, hz * 2.41f, hz * 3.07f };
+    metal (r, .9f, sq, 4, hz * 3.2f, .6f, hz * .7f, .04f);
+    band2 (r, .5f, hz * 6.f, 1.f);
+    tail (r, .5f, .35f);
+    click (r, .35f, 5000);
+    r.drive = .45f;
     return fixedPitch (r);
 }
 Recipe shaker (const char* code, const char* name, float hz, float attack, float decay, int gm)
@@ -229,7 +239,7 @@ std::array<Machine, numMachines> build()
     {
         auto& m = M[1]; m.id = "606"; m.name = "MACCHINA 606"; m.kind = "ANALOGICA";
         auto& p = m.pads;
-        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 64, 1.25f, .012f, .17f, .1f); click (r, .4f, 1500); r.drive = .1f; p[0] = r; }
+        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 64, 1.25f, .012f, .075f, .1f); click (r, .4f, 1500); r.drive = .1f; p[0] = r; }
         { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 225, .55f, .055f); mode (r, 390, .3f, .04f);
           noise (r, .9f, 2, 2200, .7f, .12f); noise2 (r, .25f, 1, 5500, .8f, .05f); p[1] = r; }
         { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, .9f, 125, 1.1f, .04f, .22f); noise (r, .07f, 0, 1300, .7f, .05f); p[2] = r; }
@@ -302,14 +312,16 @@ std::array<Machine, numMachines> build()
         { auto r = R ("QUI", "QUIJADA", 58, .45f); mode (r, 2500, .6f, .5f); mode (r, 3700, .3f, .35f);
           noise (r, 1.f, 1, 2700, 1.4f, .2f); clap (r, 14, .028f, .006f, 0, .1f); r.crushBits = 6; p[13] = r; }
         { auto r = R ("STC", "CAMPANELLE", 81, .35f); bell (r, 2600, .7f, 1.6f); mode (r, 3170, .3f, 1.2f); mode (r, 4420, .2f, 1.f);
-          noise (r, .1f, 2, 9000, .7f, .6f, .05f); r.crushBits = 6; p[14] = fixedPitch (r); }
+          noise (r, .1f, 2, 9000, .7f, .6f, .05f);
+          const float sq[4] { 2600.f, 3170.f, 4420.f, 6270.f }; metal (r, .7f, sq, 4, 7000, .5f, 2000, .3f); tail (r, .5f, 1.2f);
+          r.drive = .35f; r.crushBits = 6; p[14] = fixedPitch (r); }
     }
     // ---------- 808: analogica ----------
     {
         auto& m = M[5]; m.id = "808"; m.name = "MACCHINA 808"; m.kind = "ANALOGICA";
         auto& p = m.pads;
         // cassa: risonatore che suona quasi senza scendere di intonazione, con un impulso morbido davanti
-        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 56, 1.12f, .03f, .5f, .1f); click (r, .3f, 900); r.drive = .12f; p[0] = r; }
+        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 56, 1.12f, .03f, .17f, .1f); click (r, .3f, 900); r.drive = .12f; p[0] = r; }
         { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 185, .7f, .1f); mode (r, 330, .45f, .07f);
           noise (r, .6f, 2, 1800, .7f, .15f); noise2 (r, .2f, 1, 6000, .7f, .06f); p[1] = r; }
         { auto r = R ("LT", "TOM BASSO", 43, .8f); body (r, 1.f, 82, 1.08f, .06f, .4f); noise (r, .07f, 0, 900, .7f, .08f); p[2] = r; }
@@ -323,8 +335,8 @@ std::array<Machine, numMachines> build()
         { auto r = R ("CY", "PIATTO", 49, .45f); metal (r, 1.f, set808, 6, 7100, .6f, 2800, .3f, .001f);
           band2 (r, .7f, 3440, .9f); tail (r, .55f, 1.2f); noise (r, .08f, 2, 7000, .7f, .5f); p[9] = fixedPitch (r); }
         p[10] = shaker ("MA", "MARACAS", 5500, .003f, .028f, 70);
-        { auto r = R ("CB", "CAMPANACCIO", 56, .8f); const float hz[2] { 540.f, 800.f }; metal (r, 1.f, hz, 2, 2640, .9f, 400, .015f);
-          tail (r, .45f, .22f); p[11] = fixedPitch (r); }
+        { auto r = R ("CB", "CAMPANACCIO", 56, .8f); const float hz[2] { 540.f, 800.f }; metal (r, 1.f, hz, 2, 2640, .6f, 380, .015f);
+          band2 (r, .8f, 1100, .9f); tail (r, .5f, .24f); r.drive = .5f; p[11] = fixedPitch (r); }
         { auto r = R ("CL", "CLAVES", 75, .5f); mode (r, 2500, 1.f, .025f); p[12] = r; }
         { auto r = R ("LC", "CONGA BASSA", 64, .7f); body (r, 1.f, 165, 1.04f, .03f, .22f); p[13] = r; }
         { auto r = R ("MC", "CONGA MEDIA", 63, .7f); body (r, 1.f, 250, 1.04f, .03f, .18f); p[14] = r; }
@@ -335,7 +347,7 @@ std::array<Machine, numMachines> build()
         auto& m = M[6]; m.id = "909"; m.name = "MACCHINA 909"; m.kind = "ANALOGICA + PIATTI 6 BIT";
         auto& p = m.pads;
         // cassa: forma quasi triangolare con una discesa d'intonazione lunga e udibile, impulso e rumore davanti
-        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 52, 3.1f, .019f, .33f, .45f); click (r, .5f, 2800);
+        { auto r = R ("BD", "CASSA", 36, 1.f); body (r, 1.f, 52, 3.1f, .019f, .13f, .45f); click (r, .5f, 2800);
           noise (r, .25f, 0, 2800, .7f, .007f); r.drive = .25f; p[0] = r; }
         { auto r = R ("SD", "RULLANTE", 38, .85f); mode (r, 182, .65f, .08f); mode (r, 328, .4f, .055f); r.mRatio = 1.3f; r.mPitchT = .014f;
           noise (r, .75f, 2, 1400, .7f, .2f); noise2 (r, .35f, 0, 6000, .7f, .07f); r.drive = .15f; p[1] = r; }
