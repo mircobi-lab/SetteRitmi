@@ -552,6 +552,16 @@ void SetteRitmiEditor::resized()
 void SetteRitmiEditor::paint (juce::Graphics& g)
 {
     ui::paintChassis (g, getLocalBounds());
+    // livrea: linea in alto che ricorda lo strumento originale (arancio dei campi delle funzioni SHIFT della TR-909 sul suo corpo beige)
+    {
+        struct Part { juce::Colour c; float weight; };
+        const Part parts[] = { { juce::Colour (0xffd9cfb8), 3.f }, { juce::Colour (0xffe8742a), 2.f } };
+        const float w = (float) getWidth(), h = 4.f;
+        float total = 0.f, x = 0.f;
+        for (const auto& pt : parts) total += pt.weight;
+        for (const auto& pt : parts) { const float pw = w * pt.weight / total; g.setColour (pt.c); g.fillRect (x, 0.f, pw + 1.f, h); x += pw; }
+        g.setColour (juce::Colours::black.withAlpha (.6f)); g.fillRect (0.f, h, w, 1.f);
+    }
     ui::paintBrand (g, header.reduced (20, 12).withWidth (360).toFloat(), "SETTE RITMI");
     ui::paintEngravedLine (g, { 20.f, 58.f }, { (float) W - 20.f, 58.f });
 
